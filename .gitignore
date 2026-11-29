@@ -12,3 +12,9 @@ out/
 
 # Console logs from training runs
 *.log
+
+# Planning docs (kept local)
+docs/SPEC.md
+docs/ROADMAP.md
+docs/Setup_Spec.md
+docs/Roadmap_Setup.md

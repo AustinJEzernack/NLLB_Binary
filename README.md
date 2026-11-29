@@ -101,9 +101,9 @@ python scripts/make_data.py --new-train train2 --seed 1  # data/train2.jsonl, no
 ```
 
 Run a smoke test first with `python scripts/train.py --smoke`: 40 steps on a slice, then
-checks. The full config, every decision and the reasons for it are in
-[`docs/SPEC.md`](docs/SPEC.md). The step-by-step run history is in
-[`docs/ROADMAP.md`](docs/ROADMAP.md) and the `docs/TRAINING_FINDINGS*.md` files.
+checks. Results from each run, with eval tables, are in the `docs/TRAINING_FINDINGS*.md` files.
+Setup measurements (tokenizer and VRAM probes) are in
+[`docs/SETUP_FINDINGS.md`](docs/SETUP_FINDINGS.md).
 
 These settings are fixed across all stages:
 
@@ -126,7 +126,7 @@ On an RTX 5060, one optimizer step takes about 1.3 s with real data.
 | `scripts/decode.py` | Command-line decoder |
 | `scripts/app.py`, `scripts/app.html` | Local browser test page |
 | `scripts/check_*.py`, `scripts/probe_*.py` | Environment, tokenizer and VRAM probes |
-| `docs/` | Spec, roadmap and findings from each run |
+| `docs/` | Setup measurements and findings from each run |
 
 ## License
 
