@@ -1,6 +1,14 @@
 .venv/
+__pycache__/
+
+# Generated data (wikitext is CC BY-SA; regenerate with scripts/make_data.py)
 data/
+
+# Checkpoints and eval outputs (the model is published on Hugging Face)
 out/
 *.bin
 *.safetensors
-__pycache__/
+*.pt
+
+# Console logs from training runs
+*.log

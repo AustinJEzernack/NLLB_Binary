@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Binary → English · NLLB test bench</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --ink: #1b1f24; --muted: #646d78; --line: #dde1e6;
+    --accent: #2f5bd3; --ok: #1d7f4e; --ok-bg: #e3f4ea; --bad: #b4232c; --bad-bg: #fbe5e6;
+    --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111418; --card: #1a1e24; --ink: #e6e9ed; --muted: #98a1ac; --line: #2c323a;
+            --accent: #7c9cff; --ok: #5fd39a; --ok-bg: #173527; --bad: #ff7b82; --bad-bg: #3d1c20; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+          padding: 18px 20px; margin-bottom: 16px; }
+  label { display: flex; justify-content: space-between; font-weight: 600; font-size: 13px;
+          margin-bottom: 6px; }
+  label span { font-weight: 400; color: var(--muted); }
+  textarea { width: 100%; resize: vertical; border: 1px solid var(--line); border-radius: 8px;
+             padding: 10px 12px; background: var(--bg); color: var(--ink); font: 15px/1.45 var(--mono); }
+  textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  #text { min-height: 64px; }
+  #binary { min-height: 96px; font-size: 13px; }
+  .warn { color: var(--bad); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  button { border: 1px solid var(--line); background: var(--card); color: var(--ink);
+           border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .55; cursor: wait; }
+  .hint { color: var(--muted); font-size: 13px; }
+  .badge { display: inline-block; font-weight: 700; font-size: 13px; padding: 3px 10px; border-radius: 99px; }
+  .badge.ok { color: var(--ok); background: var(--ok-bg); }
+  .badge.bad { color: var(--bad); background: var(--bad-bg); }
+  .out { font: 17px/1.5 var(--mono); white-space: pre-wrap; word-break: break-all;
+         padding: 10px 12px; border-radius: 8px; background: var(--bg); margin: 4px 0 12px; }
+  .k { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  mark { border-radius: 3px; padding: 0 1px; }
+  mark.sub, mark.ins { background: var(--bad-bg); color: var(--bad); font-weight: 700; }
+  mark.del { background: var(--bad-bg); color: var(--bad); text-decoration: line-through; }
+  .stats { color: var(--muted); font-size: 13px; }
+  .err { color: var(--bad); font-weight: 600; }
+  #result { display: none; }
+  footer { color: var(--muted); font-size: 12.5px; margin-top: 24px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Binary → English</h1>
+  <p class="sub">NLLB-200 600M fine-tuned to read 8-bit binary · model <code>{{MODEL}}</code></p>
+
+  <div class="card">
+    <label for="text">1. Type English (optional) <span id="textcount">0 / 100 chars</span></label>
+    <textarea id="text" placeholder="Type anything, e.g. I can finally sleep now" spellcheck="false"></textarea>
+    <div class="row">
+      <span class="hint">Random test string:</span>
+      <button data-b="natural">natural</button>
+      <button data-b="word_salad">word salad</button>
+      <button data-b="random">random</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <label for="binary">2. Binary the model reads <span id="bincount">0 bytes</span></label>
+    <textarea id="binary" placeholder="01001000 01101001  (fills in from the box above, or paste your own)" spellcheck="false"></textarea>
+    <div class="row">
+      <button class="primary" id="go">Decode with the model</button>
+      <span class="hint">Ctrl+Enter</span>
+    </div>
+  </div>
+
+  <div class="card" id="result">
+    <div class="row" style="margin-top:0;justify-content:space-between">
+      <span id="badge" class="badge"></span>
+      <span id="stats" class="stats"></span>
+    </div>
+    <div style="margin-top:12px">
+      <div class="k">Model output</div>
+      <div class="out" id="pred"></div>
+      <div class="k">Correct answer (exact codec)</div>
+      <div class="out" id="truth"></div>
+    </div>
+    <div id="err" class="err"></div>
+  </div>
+
+  <footer>
+    Trained on printable ASCII, 1–100 characters. Test-set exact match 99.07%; the few misses are
+    almost all in the last word of ~100-character strings. Red marks show where the model differs
+    from the true answer. Runs locally on your GPU; nothing leaves this machine.
+  </footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const text = $("text"), binary = $("binary");
+
+async function api(path, body) {
+  const r = await fetch(path, body ? {method: "POST", headers: {"Content-Type": "application/json"},
+                                      body: JSON.stringify(body)} : {});
+  return r.json();
+}
+
+let encTimer;
+text.addEventListener("input", () => {
+  const n = text.value.length;
+  $("textcount").textContent = `${n} / 100 chars`;
+  $("textcount").className = n > 100 ? "warn" : "";
+  clearTimeout(encTimer);
+  encTimer = setTimeout(async () => {
+    const r = await api("/api/encode", {text: text.value});
+    if (r.error) { showError(r.error); return; }
+    binary.value = r.binary; countBytes();
+  }, 120);
+});
+function countBytes() {
+  const n = binary.value.trim() ? binary.value.trim().split(/\s+/).length : 0;
+  $("bincount").textContent = `${n} bytes`;
+  $("bincount").className = n > 100 ? "warn" : "";
+}
+binary.addEventListener("input", countBytes);
+
+document.querySelectorAll("button[data-b]").forEach(b => b.addEventListener("click", async () => {
+  const r = await api(`/api/sample?bucket=${b.dataset.b}`);
+  if (r.error) { showError(r.error); return; }
+  text.value = r.text; text.dispatchEvent(new Event("input"));
+  setTimeout(decode, 200);
+}));
+
+$("go").addEventListener("click", decode);
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.ctrlKey) decode(); });
+
+function showError(msg) {
+  $("result").style.display = "block";
+  $("badge").textContent = ""; $("badge").className = ""; $("stats").textContent = "";
+  $("pred").textContent = ""; $("truth").textContent = ""; $("err").textContent = msg;
+}
+
+async function decode() {
+  const go = $("go");
+  go.disabled = true; go.textContent = "Decoding…";
+  try {
+    const r = await api("/api/decode", {binary: binary.value});
+    if (r.error) { showError(r.error); return; }
+    $("err").textContent = "";
+    $("result").style.display = "block";
+    if (r.truth === null) {
+      $("badge").className = "badge bad"; $("badge").textContent = "Not ASCII";
+      $("pred").textContent = r.pred;
+      $("truth").textContent = "(these bytes aren't printable ASCII, so there is no reference)";
+    } else {
+      const [p, t] = diff(r.pred, r.truth);
+      $("pred").innerHTML = p; $("truth").innerHTML = t;
+      $("badge").className = "badge " + (r.match ? "ok" : "bad");
+      $("badge").textContent = r.match ? "✓ Exact match" : `✗ ${Math.round((1 - r.cer) * 1000) / 10}% of characters right`;
+    }
+    $("stats").textContent = `${r.chars} chars · ${r.src_tokens} input tokens · ${r.ms} ms`;
+  } catch (e) {
+    showError("Couldn't reach the local server. Is scripts/app.py still running?");
+  } finally {
+    go.disabled = false; go.textContent = "Decode with the model";
+  }
+}
+
+// Character-level edit alignment; marks substitutions/insertions in the output, deletions in the answer.
+function esc(s) { return s.replace(/[&<>]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c])); }
+function diff(a, b) {
+  const n = a.length, m = b.length, d = [];
+  for (let i = 0; i <= n; i++) { d.push(new Array(m + 1)); d[i][0] = i; }
+  for (let j = 0; j <= m; j++) d[0][j] = j;
+  for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++)
+    d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+  let i = n, j = m, pa = [], pb = [];
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && d[i][j] === d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1)) {
+      const same = a[i-1] === b[j-1];
+      pa.push(same ? esc(a[i-1]) : `<mark class="sub">${esc(a[i-1])}</mark>`);
+      pb.push(same ? esc(b[j-1]) : `<mark class="sub">${esc(b[j-1])}</mark>`); i--; j--;
+    } else if (i > 0 && d[i][j] === d[i-1][j] + 1) {
+      pa.push(`<mark class="ins">${esc(a[i-1])}</mark>`); i--;
+    } else {
+      pb.push(`<mark class="del">${esc(b[j-1])}</mark>`); j--;
+    }
+  }
+  return [pa.reverse().join("") || "<i>(empty)</i>", pb.reverse().join("")];
+}
+</script>
+</body>
+</html>
